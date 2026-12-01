@@ -1,13 +1,7 @@
 services:
-  vulnweb:
+  ctf:
     build: .
     ports:
       - "5000:5000"
-    volumes:
-      - .:/app
-      - vuln_data:/data
     environment:
-      - FLASK_ENV=development
-
-volumes:
-  vuln_data:
+      - FLAG=FIT{burp_r3p34t3r_m33ts_cyb3rch3f}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panther Order Tracker</title>
+  <style>
+    :root { --crimson: #770000; --gray: #f3f3f3; }
+    body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: var(--gray); color: #222; }
+    header { background: var(--crimson); color: #fff; padding: 18px 24px; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    main { max-width: 640px; margin: 32px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 20px 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    label { font-weight: bold; display: block; margin-bottom: 6px; }
+    input { font-size: 1rem; padding: 8px 10px; width: 200px; border: 1px solid #bbb; border-radius: 6px; }
+    button { font-size: 1rem; padding: 8px 16px; margin-left: 6px; background: var(--crimson); color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+    pre { background: #1e1e1e; color: #d4d4d4; padding: 14px; border-radius: 8px; overflow: auto; min-height: 40px; }
+    .muted { color: #666; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header><h1>Panther Order Tracker</h1></header>
+  <main>
+    <div class="card">
+      <form id="lookup">
+        <label for="order_id">Order number</label>
+        <input id="order_id" name="order_id" placeholder="1001" autocomplete="off">
+        <button type="submit">Check status</button>
+      </form>
+      <p class="muted">Try orders 1001, 1002 or 1003.</p>
+      <h3>Result</h3>
+      <pre id="out">Submit an order number to see its status.</pre>
+    </div>
+  </main>
+
+  <script>
+    // NOTE: admin tooling moved to the v2 API. Remove before launch!
+    const API = "/api/v1/order";
+
+    document.getElementById("lookup").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {
+        order_id: document.getElementById("order_id").value,
+        role: "customer"
+      };
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      document.getElementById("out").textContent =
+        JSON.stringify(await res.json(), null, 2);
+    });
+  </script>
+</body>
+</html>

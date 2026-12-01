@@ -1,126 +1,111 @@
+"""
+Panther Order Tracker - CYB3801 CTF web challenge.
+
+The public form lets a customer look up an order. The browser calls a JSON API.
+Players intercept that call with Burp Suite, modify it to reach a hidden admin
+endpoint, and receive an encoded flag that has to be decoded with CyberChef.
+
+Intentionally insecure: the API trusts a client-supplied "role" field.
+Run locally only.
+"""
+import base64
+import codecs
 import os
-import sqlite3
-import subprocess
-from flask import Flask, request, render_template, redirect, make_response, g
-from markupsafe import Markup
+
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
-DB_PATH = "/data/app.db"
 
-def get_db():
-    if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH, check_same_thread=False)
-        g.db.row_factory = sqlite3.Row
-    return g.db
+FLAG = os.environ.get("FLAG", "FIT{burp_r3p34t3r_m33ts_cyb3rch3f}")
 
-@app.teardown_appcontext
-def close_db(_exc):
-    db = g.pop("db", None)
-    if db:
-        db.close()
+ORDERS = {
+    "1001": {"item": "Panther Hoodie", "status": "Shipped", "eta": "2 days"},
+    "1002": {"item": "FIT Water Bottle", "status": "Processing", "eta": "5 days"},
+    "1003": {"item": "Cyber Lab Sticker Pack", "status": "Delivered", "eta": "-"},
+}
 
-def init_db():
-    os.makedirs("/data", exist_ok=True)
-    db = sqlite3.connect(DB_PATH, check_same_thread=False)
-    cur = db.cursor()
 
-    cur.execute("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT)")
-    cur.execute("CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT, body TEXT)")
+def encode_flag(flag: str) -> str:
+    """ROT13 -> Base64 -> Hex. Reverse it in CyberChef: From Hex, From Base64, ROT13."""
+    rot = codecs.encode(flag, "rot_13")
+    b64 = base64.b64encode(rot.encode()).decode()
+    return b64.encode().hex()
 
-    cur.execute("INSERT OR IGNORE INTO users(username,password) VALUES('alice','alice123')")
-    cur.execute("INSERT OR IGNORE INTO users(username,password) VALUES('bob','bob123')")
-    cur.execute("INSERT OR IGNORE INTO users(username,password) VALUES('admin','admin')")
 
-    db.commit()
-    db.close()
+def read_body():
+    data = request.get_json(silent=True) or {}
+    order_id = str(data.get("order_id", "")).strip()
+    role = str(data.get("role", "customer")).strip().lower()
+    return order_id, role
 
-init_db()
 
-def current_user():
-    return request.cookies.get("user")
+@app.after_request
+def add_headers(resp):
+    resp.headers["X-Powered-By"] = "PantherAPI/1.0"
+    return resp
+
 
 @app.route("/")
-def home():
-    return render_template("home.html", viewer=current_user())
+def index():
+    return render_template("index.html")
 
-# Reflected XSS
-@app.route("/search")
-def search():
-    q = request.args.get("q", "")
-    q_html = Markup(q)  # intentionally unsafe
-    return render_template("search.html", viewer=current_user(), q=q_html)
 
-# Stored XSS
-@app.route("/notes", methods=["GET", "POST"])
-def notes():
-    viewer = current_user() or "anonymous"
-    db = get_db()
-    if request.method == "POST":
-        body = request.form.get("body", "")
-        db.execute("INSERT INTO notes(author, body) VALUES(?, ?)", (viewer, body))
-        db.commit()
-        return redirect("/notes")
+@app.route("/robots.txt")
+def robots():
+    return app.response_class(
+        "User-agent: *\nDisallow: /api/v2/\n", mimetype="text/plain"
+    )
 
-    rows = db.execute("SELECT author, body FROM notes ORDER BY id DESC").fetchall()
-    return render_template("notes.html", viewer=viewer, notes=rows)
 
-# SQL Injection
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "GET":
-        return render_template("login.html", viewer=current_user(), error=None)
+@app.route("/api/v1/order", methods=["POST"])
+def order_v1():
+    order_id, role = read_body()
 
-    username = request.form.get("username", "")
-    password = request.form.get("password", "")
+    if role == "admin":
+        return jsonify(
+            error="Admin requests are not served by v1. Use the v2 API.",
+        ), 403
 
-    db = get_db()
-    sql = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
+    if role != "customer":
+        return jsonify(error=f"Unknown role '{role}'."), 400
 
-    try:
-        row = db.execute(sql).fetchone()
-    except sqlite3.OperationalError as e:
-        return render_template("login.html", viewer=current_user(), error=f"SQL error: {e}")
+    order = ORDERS.get(order_id)
+    if not order:
+        return jsonify(error=f"Order {order_id or '(blank)'} not found."), 404
 
-    if not row:
-        return render_template("login.html", viewer=current_user(), error="Login failed")
+    return jsonify(order_id=order_id, **order)
 
-    resp = make_response(redirect("/profile"))
-    resp.set_cookie("user", row["username"])  # intentionally insecure
-    return resp
 
-@app.route("/logout")
-def logout():
-    resp = make_response(redirect("/"))
-    resp.set_cookie("user", "", expires=0)
-    return resp
+@app.route("/api/v2/order", methods=["POST"])
+def order_v2():
+    order_id, role = read_body()
 
-@app.route("/profile")
-def profile():
-    viewer = current_user()
-    if not viewer:
-        return redirect("/login")
-    return render_template("profile.html", viewer=viewer)
+    if role != "admin":
+        return jsonify(error="v2 is restricted to role=admin."), 403
 
-# Command Injection
-@app.route("/tools/ping")
-def ping():
-    viewer = current_user()
-    if not viewer:
-        return redirect("/login")
+    if order_id in ORDERS:
+        return jsonify(
+            order_id=order_id,
+            **ORDERS[order_id],
+            admin_note="Internal orders start at 0000.",
+        )
 
-    host = request.args.get("host", "127.0.0.1")
-    cmd = f"ping -c 1 {host}"
-    try:
-        out = subprocess.check_output(cmd, shell=True, stderr=subprocess.STDOUT, timeout=3)
-        output = out.decode("utf-8", errors="replace")
-    except Exception as e:
-        output = f"Error running command: {e}"
+    if order_id == "0000":
+        return jsonify(
+            order_id="0000",
+            item="INTERNAL - vault",
+            status="Restricted",
+            secret=encode_flag(FLAG),
+            hint="Layered encoding. CyberChef knows what to do.",
+        )
 
-    return render_template("ping.html", viewer=viewer, host=host, output=output)
+    return jsonify(error=f"Order {order_id or '(blank)'} not found."), 404
+
 
 @app.route("/health")
 def health():
     return {"ok": True}
 
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
