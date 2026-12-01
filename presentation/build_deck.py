@@ -138,12 +138,22 @@ def side_notes(slide, x, y, w, h, items):
          size=14, space_after=12)
 
 
-def shot_slide(kicker, ttl, img, notes_items, speaker):
+def shot_slide(kicker, ttl, img, notes_items, speaker, wide=False):
     s = prs.slides.add_slide(BLANK)
     bg(s, BG)
     title(s, ttl, kicker)
-    image(s, img, 0.5, 1.5, 6.0, 3.65)
-    side_notes(s, 6.8, 1.5, 2.7, 3.65, notes_items)
+    if wide:
+        # Full-width screenshot so Burp's text stays readable; notes become a one-line caption.
+        image(s, img, 0.5, 1.15, 9.0, 3.75)
+        cap = []
+        for i, (head, body) in enumerate(notes_items):
+            if i:
+                cap.append(("   ·   ", {"color": MUTED}))
+            cap += [(head + " ", {"bold": True, "color": CRIMSON}), (body, {})]
+        text(s, 0.5, 5.0, 9.0, 0.4, [cap], size=13, align=PP_ALIGN.CENTER)
+    else:
+        image(s, img, 0.5, 1.5, 6.0, 3.65)
+        side_notes(s, 6.8, 1.5, 2.7, 3.65, notes_items)
     s.notes_slide.notes_text_frame.text = speaker
     return s
 
@@ -191,7 +201,7 @@ s.notes_slide.notes_text_frame.text = (
     "the player has to work it out.")
 
 # 3. The site ------------------------------------------------------------------
-shot_slide("Step 0 · The target", "To a normal user, the site only looks up order status",
+shot_slide("Before Burp · The target", "To a normal user, the site only looks up order status",
            "02_site_result.png",
            [("One input.", "An order number; 1001 to 1003 are valid."),
             ("JSON back.", "The page prints whatever the API returns."),
@@ -202,7 +212,7 @@ shot_slide("Step 0 · The target", "To a normal user, the site only looks up ord
 # 4. Recon --------------------------------------------------------------------
 s = prs.slides.add_slide(BLANK)
 bg(s, BG)
-title(s, "Recon: the page source and robots.txt both point at a v2 API", "Step 1 · Recon")
+title(s, "Recon: the page source and robots.txt both point at a v2 API", "Before Burp · Recon")
 image(s, "03_source.png", 0.5, 1.5, 5.6, 3.2)
 image(s, "04_robots.png", 6.4, 1.5, 3.1, 1.0)
 side_notes(s, 6.4, 2.8, 3.1, 2.2, [
@@ -216,37 +226,36 @@ s.notes_slide.notes_text_frame.text = (
     "a /api/v2/ path exists. That gives the player everything they need to start guessing.")
 
 # 5-8. Burp ---------------------------------------------------------------------
-shot_slide("Step 2 · Burp Proxy", "Burp's HTTP history shows the API call behind the form",
+shot_slide("Step 1 · Capture (Burp Proxy)", "HTTP history shows the API call behind the form",
            "burp_1_proxy.png",
            [("Request:", "POST /api/v1/order"),
             ("Body:", '{"order_id":"1001", "role":"customer"}'),
             ("Next:", "send it to Repeater.")],
            "With Burp's browser, submit order 1001 and open Proxy, HTTP history. There's the POST to /api/v1/order "
-           "with our JSON body. The role field is what we're after, so right-click and send it to Repeater.")
-shot_slide("Step 3 · Repeater", 'Changing the role to "admin" gets a 403 that names the v2 API',
+           "with our JSON body. The role field is what we're after, so right-click and send it to Repeater.", wide=True)
+shot_slide("Step 2 · Escalate (Repeater)", 'role "admin" on v1 gets a 403 that names the v2 API',
            "burp_2_admin_v1.png",
            [("Edit:", 'role "customer" to "admin".'),
-            ("Response:", "403, admins must use the v2 API."),
-            ("The error message", "tells the player where to go next.")],
+            ("Response:", "403, admins must use the v2 API.")],
            "In Repeater, change role to admin and send. v1 refuses, but the error message says admin requests "
-           "belong on the v2 API. That's the nudge.")
-shot_slide("Step 4 · Repeater", "On /api/v2 the server accepts admin and leaks a hint",
+           "belong on the v2 API. That's the nudge.", wide=True)
+shot_slide("Step 3 · Switch API (Repeater)", "On /api/v2 the server accepts admin and leaks a hint",
            "burp_3_v2.png",
            [("Edit:", "path to /api/v2/order."),
-            ("Response:", "order 1001 plus an admin_note."),
+            ("Response:", "adds an admin_note."),
             ("Hint:", '"Internal orders start at 0000."')],
            "Change the path to /api/v2/order, keep role admin. Now the server happily answers, and the admin "
-           "version of the order includes a note: internal orders start at 0000.")
-shot_slide("Step 5 · Repeater", "Requesting order 0000 as admin returns the encoded flag",
+           "version of the order includes a note: internal orders start at 0000.", wide=True)
+shot_slide("Step 4 · Hit vault (Repeater)", "Order 0000 as admin returns the encoded flag",
            "burp_4_vault.png",
            [("Edit:", 'order_id to "0000".'),
-            ("Response:", 'the vault record with a hex "secret".'),
-            ("Hint:", '"Layered encoding. CyberChef knows what to do."')],
+            ("Response:", 'a hex "secret".'),
+            ("Hint:", '"Layered encoding."')],
            "Ask for order 0000 and we hit the vault. The response has a long hex secret and a hint that it's "
-           "layered encoding. Copy the secret over to CyberChef.")
+           "layered encoding. Copy the secret over to CyberChef.", wide=True)
 
 # 9. CyberChef -------------------------------------------------------------------
-shot_slide("Step 6 · CyberChef", "From Hex, From Base64 and ROT13 recover the flag",
+shot_slide("Decode · CyberChef", "From Hex, From Base64 and ROT13 recover the flag",
            "05_cyberchef.png",
            [("Recipe:", "From Hex, From Base64, ROT13."),
             ("Magic", "finds the first two layers automatically."),
